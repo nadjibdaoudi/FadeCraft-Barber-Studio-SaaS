@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, 
   Calendar, 
@@ -13,6 +13,42 @@ import {
 } from 'lucide-react';
 import { useSalon } from '../context/SalonContext';
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const toDateInput = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const todayInput = () => toDateInput(new Date());
+
+const TIME_SLOTS = [
+  '09:00', '09:45', '10:30', '11:15', '12:00',
+  '13:00', '13:45', '14:30', '15:15', '16:00',
+  '16:45', '17:30', '18:15', '19:00'
+];
+const CLOSING_TIME = '19:00';
+
+// If the shop is already closed, default to tomorrow instead of a past slot.
+const defaultBookingDate = () => {
+  const now = new Date();
+  const hhmm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+  if (hhmm >= CLOSING_TIME) {
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return toDateInput(tomorrow);
+  }
+  return toDateInput(now);
+};
+
+const defaultBookingTime = (date: string) => {
+  if (date !== todayInput()) return TIME_SLOTS[0];
+  const now = new Date();
+  const hhmm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+  return TIME_SLOTS.find((slot) => slot > hhmm) ?? TIME_SLOTS[TIME_SLOTS.length - 1];
+};
+
+const formatSlot = (slot: string) => {
+  const [h, m] = slot.split(':').map(Number);
+  const suffix = h < 12 ? 'AM' : 'PM';
+  return `${h % 12 || 12}:${pad2(m)} ${suffix}`;
+};
+
 export const NewBookingModal: React.FC = () => {
   const { 
     isBookingModalOpen, 
@@ -20,8 +56,11 @@ export const NewBookingModal: React.FC = () => {
     clients, 
     barbers, 
     services, 
+    appointments,
+    shop,
     addAppointment,
-    addClient 
+    addClient,
+    addToast
   } = useSalon();
 
   const [isNewClient, setIsNewClient] = useState(false);
@@ -32,84 +71,171 @@ export const NewBookingModal: React.FC = () => {
 
   const [selectedBarberId, setSelectedBarberId] = useState(barbers[0]?.id || '');
   const [selectedServiceId, setSelectedServiceId] = useState(services[0]?.id || '');
-  const [bookingDate, setBookingDate] = useState('2026-09-29');
-  const [bookingTime, setBookingTime] = useState('14:30');
+  const [bookingDate, setBookingDate] = useState(() => defaultBookingDate());
+  const [bookingTime, setBookingTime] = useState(() => defaultBookingTime(defaultBookingDate()));
   const [notes, setNotes] = useState('');
   const [enableSmsReminder, setEnableSmsReminder] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Reset only when the modal opens; live database updates must not wipe the form.
+  useEffect(() => {
+    if (!isBookingModalOpen) return;
+    const date = defaultBookingDate();
+    setBookingDate(date);
+    setBookingTime(defaultBookingTime(date));
+    setIsNewClient(false);
+    setSelectedClientId(clients[0]?.id || '');
+    setSelectedBarberId(barbers[0]?.id || '');
+    setSelectedServiceId(services[0]?.id || '');
+    setNewClientName('');
+    setNewClientPhone('');
+    setNewClientEmail('');
+    setNotes('');
+    setEnableSmsReminder(true);
+    setIsSubmitting(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isBookingModalOpen]);
 
   if (!isBookingModalOpen) return null;
 
   const selectedBarber = barbers.find((b) => b.id === selectedBarberId) || barbers[0];
   const selectedService = services.find((s) => s.id === selectedServiceId) || services[0];
-  const existingClient = clients.find((c) => c.id === selectedClientId) || clients[0];
+  const existingClient = clients.find((c) => c.id === selectedClientId);
 
   const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const bookingDayName = dayNames[new Date(bookingDate + 'T12:00:00').getDay()];
   const barberShift = selectedBarber?.shifts?.find((s) => s.dayOfWeek === bookingDayName);
   const activeBreak = barberShift?.breaks?.find((b) => bookingTime >= b.startTime && bookingTime < b.endTime);
 
-  const timeSlots = [
-    '09:00', '09:45', '10:30', '11:15', '12:00',
-    '13:00', '13:45', '14:30', '15:15', '16:00',
-    '16:45', '17:30', '18:15', '19:00'
-  ];
+  const timeSlots = TIME_SLOTS;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
 
-    let clientId = selectedClientId;
-    let clientName = existingClient?.name || 'Walk-in Guest';
-    let clientPhone = existingClient?.phone || '+1 (305) 555-0199';
-    let clientAvatar = existingClient?.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100';
-
-    if (isNewClient) {
-      if (!newClientName || !newClientPhone) return;
-      const created = addClient({
-        name: newClientName,
-        phone: newClientPhone,
-        email: newClientEmail || `${newClientName.toLowerCase().replace(/\s+/g, '.')}@example.com`,
-        avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100',
-        preferredBarberId: selectedBarber.id,
-        stylePreferences: {
-          hairStyle: 'Modern Fade',
-          guardSides: '#1.5 to skin',
-          topLength: 'Scissor texturing',
-          beardStyle: 'Natural edge',
-          hairType: 'Standard',
-          sensitivities: 'None reported'
-        },
-        reminderPreferences: {
-          sms: true,
-          whatsapp: true,
-          email: false,
-          hoursNotice: 24
-        }
+    if (!selectedBarber || !selectedService) {
+      addToast({
+        type: 'info',
+        title: 'Setup incomplete',
+        message: 'Add at least one barber and one service before creating a booking.'
       });
-      clientId = created.id;
-      clientName = created.name;
-      clientPhone = created.phone;
-      clientAvatar = created.avatarUrl;
+      return;
     }
 
-    addAppointment({
-      clientId,
-      clientName,
-      clientAvatar,
-      clientPhone,
-      barberId: selectedBarber.id,
-      barberName: selectedBarber.name,
-      chairNumber: selectedBarber.chairNumber,
-      serviceId: selectedService.id,
-      serviceName: selectedService.name,
-      price: selectedService.price,
-      date: bookingDate,
-      time: bookingTime,
-      durationMinutes: selectedService.durationMinutes,
-      status: 'scheduled',
-      notes: notes || 'Standard booking with automated reminder queued.'
-    });
+    if (bookingDate < todayInput()) {
+      addToast({
+        type: 'info',
+        title: 'Date is in the past',
+        message: 'Choose today or a later date.'
+      });
+      return;
+    }
 
-    setIsBookingModalOpen(false);
+    if (!isNewClient && !existingClient) {
+      addToast({
+        type: 'info',
+        title: 'No customer selected',
+        message: 'Choose an existing customer or register a new one.'
+      });
+      return;
+    }
+
+    const toMinutes = (time: string) => {
+      const [h, m] = time.split(':').map(Number);
+      return h * 60 + m;
+    };
+    const newStart = toMinutes(bookingTime);
+    const newEnd = newStart + selectedService.durationMinutes;
+
+    const clash = appointments.some((a) => {
+      if (a.barberId !== selectedBarber.id || a.date !== bookingDate) return false;
+      if (['completed', 'cancelled', 'no_show'].includes(a.status)) return false;
+      const existingStart = toMinutes(a.time);
+      const existingEnd = existingStart + (a.durationMinutes || 0);
+      return existingStart < newEnd && newStart < existingEnd;
+    });
+    if (clash) {
+      addToast({
+        type: 'info',
+        title: 'Chair already booked',
+        message: `${selectedBarber.name} already has an overlapping booking around ${formatSlot(bookingTime)} on ${bookingDate}.`
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      let clientId = selectedClientId;
+      let clientName = existingClient?.name || '';
+      let clientPhone = existingClient?.phone || '';
+      let clientAvatar = existingClient?.avatarUrl || '';
+
+      if (isNewClient) {
+        const name = newClientName.trim();
+        const phone = newClientPhone.trim();
+        if (!name || !phone) {
+          addToast({
+            type: 'info',
+            title: 'Customer details missing',
+            message: 'A name and phone number are required for a new customer.'
+          });
+          return;
+        }
+
+        const created = await addClient({
+          name,
+          phone,
+          email: newClientEmail.trim(),
+          avatarUrl: '',
+          preferredBarberId: selectedBarber.id,
+          stylePreferences: {
+            hairStyle: '',
+            guardSides: '',
+            topLength: '',
+            beardStyle: '',
+            hairType: '',
+            sensitivities: ''
+          },
+          reminderPreferences: {
+            sms: enableSmsReminder,
+            whatsapp: false,
+            email: false,
+            hoursNotice: 24
+          }
+        });
+
+        if (!created) return;
+        clientId = created.id;
+        clientName = created.name;
+        clientPhone = created.phone;
+        clientAvatar = created.avatarUrl;
+      }
+
+      const saved = await addAppointment(
+        {
+          clientId,
+          clientName,
+          clientAvatar,
+          clientPhone,
+          barberId: selectedBarber.id,
+          barberName: selectedBarber.name,
+          chairNumber: selectedBarber.chairNumber,
+          serviceId: selectedService.id,
+          serviceName: selectedService.name,
+          price: selectedService.price,
+          date: bookingDate,
+          time: bookingTime,
+          durationMinutes: selectedService.durationMinutes,
+          status: 'scheduled',
+          notes: notes.trim() || undefined
+        },
+        { reminderEnabled: enableSmsReminder }
+      );
+
+      if (saved) setIsBookingModalOpen(false);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -126,7 +252,7 @@ export const NewBookingModal: React.FC = () => {
             </div>
             <div className="flex flex-col">
               <h2 className="text-base font-bold text-slate-900">New Appointment Booking</h2>
-              <span className="text-[11px] text-slate-400">Keystone Barber Downtown Flagship</span>
+              <span className="text-[11px] text-slate-400">{shop?.name || 'Barber Studio'}</span>
             </div>
           </div>
           <button
@@ -223,7 +349,8 @@ export const NewBookingModal: React.FC = () => {
                     alt={b.name}
                     className="w-8 h-8 rounded-lg object-cover ring-1 ring-white/20"
                     onError={(e) => {
-                      (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100';
+                      (e.target as HTMLImageElement).src =
+                        `https://ui-avatars.com/api/?name=${encodeURIComponent(b.name || '?')}&background=161618&color=ffffff&size=100`;
                     }}
                   />
                   <div className="flex flex-col truncate">
@@ -276,6 +403,7 @@ export const NewBookingModal: React.FC = () => {
               <input
                 type="date"
                 value={bookingDate}
+                min={todayInput()}
                 onChange={(e) => setBookingDate(e.target.value)}
                 className="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-xl focus:border-black outline-hidden"
               />
@@ -289,7 +417,7 @@ export const NewBookingModal: React.FC = () => {
               >
                 {timeSlots.map((slot) => (
                   <option key={slot} value={slot}>
-                    {slot} ({slot < '12:00' ? 'AM' : 'PM'})
+                    {formatSlot(slot)}
                   </option>
                 ))}
               </select>
@@ -348,7 +476,7 @@ export const NewBookingModal: React.FC = () => {
                   Automated Appointment Reminders
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  Sends 24h confirmation SMS & 2h arrival notice automatically.
+                  Queues the 24h confirmation in the reminder log. No SMS provider is connected yet.
                 </span>
               </div>
             </div>
@@ -371,10 +499,11 @@ export const NewBookingModal: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-6 py-2.5 bg-black text-white text-xs font-bold rounded-xl hover:bg-slate-800 transition-colors shadow-xs flex items-center gap-2"
+              disabled={isSubmitting}
+              className="px-6 py-2.5 bg-black text-white text-xs font-bold rounded-xl hover:bg-slate-800 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors shadow-xs flex items-center gap-2"
             >
-              <span>Confirm & Schedule</span>
-              <span className="text-[#FEE500] font-mono">${selectedService.price}</span>
+              <span>{isSubmitting ? 'Saving…' : 'Confirm & Schedule'}</span>
+              <span className="text-[#FEE500] font-mono">${selectedService?.price ?? 0}</span>
             </button>
           </div>
 

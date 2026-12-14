@@ -20,7 +20,19 @@ import {
 } from 'lucide-react';
 import { useSalon } from '../context/SalonContext';
 import { Barber, DayOfWeek, DayShift, BreakSlot } from '../types';
-import { DAYS_OF_WEEK } from '../data/mockData';
+
+const DAYS_OF_WEEK: DayOfWeek[] = [
+  'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
+];
+
+const todayDayOfWeek = (): DayOfWeek => DAYS_OF_WEEK[(new Date().getDay() + 6) % 7];
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const todayInput = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+};
+const formatHour = (hour: number) => `${hour % 12 || 12}:00 ${hour < 12 ? 'AM' : 'PM'}`;
 
 export const BarbersView: React.FC = () => {
   const { 
@@ -39,7 +51,7 @@ export const BarbersView: React.FC = () => {
 
   // Active sub-tab: 'shifts' | 'weekly' | 'profiles'
   const [activeSubTab, setActiveSubTab] = useState<'shifts' | 'weekly' | 'profiles'>('shifts');
-  const [selectedDay, setSelectedDay] = useState<DayOfWeek>('Tuesday'); // Defaults to today Tuesday
+  const [selectedDay, setSelectedDay] = useState<DayOfWeek>(todayDayOfWeek);
   
   // State for adding a break inline
   const [activeAddBreakBarberId, setActiveAddBreakBarberId] = useState<string | null>(null);
@@ -93,6 +105,29 @@ export const BarbersView: React.FC = () => {
   }).length;
 
   const onBreakCount = barbers.filter(b => b.status === 'on_break').length;
+
+  const todayAppointments = appointments.filter(
+    (a) => a.date === todayInput() && !['cancelled', 'no_show'].includes(a.status)
+  );
+
+  // Busiest 2-hour window based on today's booked appointments, not a fixed guess.
+  const peakHours = (() => {
+    if (todayAppointments.length === 0) return null;
+    const counts = new Map<number, number>();
+    todayAppointments.forEach((a) => {
+      const hour = parseInt(a.time.split(':')[0], 10);
+      if (Number.isFinite(hour)) counts.set(hour, (counts.get(hour) || 0) + 1);
+    });
+    let bestHour = -1;
+    let bestCount = 0;
+    counts.forEach((count, hour) => {
+      if (count > bestCount) {
+        bestHour = hour;
+        bestCount = count;
+      }
+    });
+    return bestCount > 0 ? { hour: bestHour, count: bestCount } : null;
+  })();
 
   const chairTaken = (chair: number, exceptId?: string) =>
     barbers.some((b) => b.id !== exceptId && b.chairNumber === chair);
@@ -252,7 +287,7 @@ export const BarbersView: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="text-[11px] text-slate-400 font-medium">Scheduled Today</span>
+            <span className="text-[11px] text-slate-400 font-medium">Scheduled · {selectedDay}</span>
             <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
               {totalShopHoursToday} <span className="text-xs text-slate-400 font-normal">hrs</span>
             </div>
@@ -288,9 +323,11 @@ export const BarbersView: React.FC = () => {
 
         <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="text-[11px] text-slate-400 font-medium">Shop Peak Hours</span>
+            <span className="text-[11px] text-slate-400 font-medium">Today's Peak Hours</span>
             <div className="text-base font-bold text-slate-900 mt-1">
-              12:00 PM – 4:30 PM
+              {peakHours
+                ? `${formatHour(peakHours.hour)} – ${formatHour(peakHours.hour + 2)}`
+                : 'No bookings yet'}
             </div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
@@ -307,7 +344,7 @@ export const BarbersView: React.FC = () => {
           <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200/80 shadow-2xs overflow-x-auto">
             {DAYS_OF_WEEK.map((day) => {
               const isSelected = selectedDay === day;
-              const isToday = day === 'Tuesday';
+              const isToday = day === todayDayOfWeek();
               return (
                 <button
                   key={day}
@@ -341,9 +378,9 @@ export const BarbersView: React.FC = () => {
             {barbers.map((barber) => {
               const shift = barber.shifts.find(s => s.dayOfWeek === selectedDay) || {
                 dayOfWeek: selectedDay,
-                isWorking: true,
-                startTime: '09:00',
-                endTime: '18:00',
+                isWorking: false,
+                startTime: '',
+                endTime: '',
                 breaks: []
               };
 
@@ -368,7 +405,8 @@ export const BarbersView: React.FC = () => {
                           referrerPolicy="no-referrer"
                           className="w-14 h-14 rounded-2xl object-cover ring-2 ring-slate-100"
                           onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100';
+                            (e.target as HTMLImageElement).src =
+                              `https://ui-avatars.com/api/?name=${encodeURIComponent((e.target as HTMLImageElement).alt || '?')}&background=161618&color=ffffff&size=100`;
                           }}
                         />
                         <span className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full ring-2 ring-white ${
@@ -391,7 +429,7 @@ export const BarbersView: React.FC = () => {
                           <span>·</span>
                           <span>{shift.breaks.length} break{shift.breaks.length === 1 ? '' : 's'}</span>
                           <span>·</span>
-                          <span className="text-slate-400">{barberAppts.length} appointments booked</span>
+                          <span className="text-slate-400">{barberAppts.length} appointments on record</span>
                         </div>
                       </div>
                     </div>
@@ -715,7 +753,8 @@ export const BarbersView: React.FC = () => {
                           alt={barber.name}
                           className="w-9 h-9 rounded-xl object-cover ring-1 ring-slate-200"
                           onError={(e) => {
-                            (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100';
+                            (e.target as HTMLImageElement).src =
+                              `https://ui-avatars.com/api/?name=${encodeURIComponent((e.target as HTMLImageElement).alt || '?')}&background=161618&color=ffffff&size=100`;
                           }}
                         />
                         <div className="flex flex-col">
@@ -773,7 +812,9 @@ export const BarbersView: React.FC = () => {
       {activeSubTab === 'profiles' && (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {barbers.map((barber) => {
-            const barberAppts = appointments.filter(a => a.barberId === barber.id);
+            const barberAppts = appointments.filter(
+              a => a.barberId === barber.id && a.date === todayInput()
+            );
             const inChairNow = barberAppts.find(a => a.status === 'in_chair');
 
             return (
@@ -790,7 +831,8 @@ export const BarbersView: React.FC = () => {
                         referrerPolicy="no-referrer"
                         className="w-14 h-14 rounded-2xl object-cover ring-2 ring-slate-100"
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100';
+                          (e.target as HTMLImageElement).src =
+                            `https://ui-avatars.com/api/?name=${encodeURIComponent((e.target as HTMLImageElement).alt || '?')}&background=161618&color=ffffff&size=100`;
                         }}
                       />
                       <div className="flex flex-col">
@@ -817,8 +859,14 @@ export const BarbersView: React.FC = () => {
                     <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">
                       <span className="text-[11px] text-slate-400">Client Rating</span>
                       <div className="flex items-center justify-center gap-1 text-sm font-bold text-slate-900 mt-1">
-                        <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                        <span>{barber.rating}</span>
+                        {barber.cutsCompleted > 0 ? (
+                          <>
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                            <span>{barber.rating}</span>
+                          </>
+                        ) : (
+                          <span className="text-xs font-semibold text-slate-400">No cuts yet</span>
+                        )}
                       </div>
                     </div>
                     <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100">

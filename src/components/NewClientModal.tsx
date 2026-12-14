@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, User, Phone, Mail, Scissors, Sparkles } from 'lucide-react';
 import { useSalon } from '../context/SalonContext';
 
@@ -13,44 +13,67 @@ export const NewClientModal: React.FC = () => {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
-  const [preferredBarberId, setPreferredBarberId] = useState(barbers[0]?.id || 'barber-1');
-  const [hairStyle, setHairStyle] = useState('Skin Fade with Textured Top');
-  const [guardSides, setGuardSides] = useState('#1 to foil razor bald');
-  const [topLength, setTopLength] = useState('2.5 inches scissor work');
-  const [beardStyle, setBeardStyle] = useState('Trimmed stubble with sharp lineup');
-  const [sensitivities, setSensitivities] = useState('Prefers tea tree aftershave balm');
+  const [preferredBarberId, setPreferredBarberId] = useState('');
+  const [hairStyle, setHairStyle] = useState('');
+  const [guardSides, setGuardSides] = useState('');
+  const [topLength, setTopLength] = useState('');
+  const [beardStyle, setBeardStyle] = useState('');
+  const [sensitivities, setSensitivities] = useState('');
   const [enableSms, setEnableSms] = useState(true);
-  const [enableWhatsapp, setEnableWhatsapp] = useState(true);
+  const [enableWhatsapp, setEnableWhatsapp] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Clear the form every time the modal opens.
+  useEffect(() => {
+    if (!isNewClientModalOpen) return;
+    setName('');
+    setPhone('');
+    setEmail('');
+    setPreferredBarberId('');
+    setHairStyle('');
+    setGuardSides('');
+    setTopLength('');
+    setBeardStyle('');
+    setSensitivities('');
+    setEnableSms(true);
+    setEnableWhatsapp(false);
+    setIsSubmitting(false);
+  }, [isNewClientModalOpen]);
 
   if (!isNewClientModalOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !phone) return;
+    if (!name.trim() || !phone.trim() || isSubmitting) return;
 
-    addClient({
-      name,
-      phone,
-      email: email || `${name.toLowerCase().replace(/\s+/g, '.')}@example.com`,
-      avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100',
-      preferredBarberId,
-      stylePreferences: {
-        hairStyle,
-        guardSides,
-        topLength,
-        beardStyle,
-        hairType: 'Standard',
-        sensitivities
-      },
-      reminderPreferences: {
-        sms: enableSms,
-        whatsapp: enableWhatsapp,
-        email: false,
-        hoursNotice: 24
-      }
-    });
+    setIsSubmitting(true);
+    try {
+      const created = await addClient({
+        name: name.trim(),
+        phone: phone.trim(),
+        email: email.trim(),
+        avatarUrl: '',
+        preferredBarberId,
+        stylePreferences: {
+          hairStyle: hairStyle.trim(),
+          guardSides: guardSides.trim(),
+          topLength: topLength.trim(),
+          beardStyle: beardStyle.trim(),
+          hairType: '',
+          sensitivities: sensitivities.trim()
+        },
+        reminderPreferences: {
+          sms: enableSms,
+          whatsapp: enableWhatsapp,
+          email: false,
+          hoursNotice: 24
+        }
+      });
 
-    setIsNewClientModalOpen(false);
+      if (created) setIsNewClientModalOpen(false);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -126,6 +149,7 @@ export const NewClientModal: React.FC = () => {
                   type="text"
                   value={hairStyle}
                   onChange={(e) => setHairStyle(e.target.value)}
+                  placeholder="e.g. Skin fade with textured top"
                   className="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-xl"
                 />
               </div>
@@ -135,6 +159,7 @@ export const NewClientModal: React.FC = () => {
                   type="text"
                   value={guardSides}
                   onChange={(e) => setGuardSides(e.target.value)}
+                  placeholder="e.g. #1 on sides, foil razor"
                   className="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-xl"
                 />
               </div>
@@ -144,6 +169,7 @@ export const NewClientModal: React.FC = () => {
                   type="text"
                   value={topLength}
                   onChange={(e) => setTopLength(e.target.value)}
+                  placeholder="e.g. 2.5 inches scissor work"
                   className="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-xl"
                 />
               </div>
@@ -154,6 +180,7 @@ export const NewClientModal: React.FC = () => {
                   onChange={(e) => setPreferredBarberId(e.target.value)}
                   className="w-full text-xs px-3 py-2 bg-white border border-slate-200 rounded-xl"
                 >
+                  <option value="">No preference</option>
                   {barbers.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.name} (Chair #{b.chairNumber})
@@ -210,9 +237,10 @@ export const NewClientModal: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 bg-black text-white text-xs font-bold rounded-xl hover:bg-slate-800 transition-colors shadow-xs"
+              disabled={isSubmitting}
+              className="px-5 py-2.5 bg-black text-white text-xs font-bold rounded-xl hover:bg-slate-800 disabled:bg-slate-400 disabled:cursor-not-allowed transition-colors shadow-xs"
             >
-              Save Customer Profile
+              {isSubmitting ? 'Saving…' : 'Save Customer Profile'}
             </button>
           </div>
         </form>

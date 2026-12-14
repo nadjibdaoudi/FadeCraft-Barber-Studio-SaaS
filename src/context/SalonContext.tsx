@@ -87,9 +87,12 @@ interface SalonContextType {
   deleteExpense: (expenseId: string) => void;
 
   // Actions
-  addAppointment: (appointment: Omit<Appointment, 'id' | 'reminderStatus'>) => void | Promise<void>;
+  addAppointment: (
+    appointment: Omit<Appointment, 'id' | 'reminderStatus'>,
+    options?: { reminderEnabled?: boolean }
+  ) => Promise<boolean>;
   updateAppointmentStatus: (id: string, status: AppointmentStatus) => void;
-  addClient: (client: Omit<Client, 'id' | 'joinedDate' | 'lastVisitDate' | 'totalVisits' | 'totalSpend' | 'loyaltyTier' | 'loyaltyProgress' | 'cutHistory'>) => Client;
+  addClient: (client: Omit<Client, 'id' | 'joinedDate' | 'lastVisitDate' | 'totalVisits' | 'totalSpend' | 'loyaltyTier' | 'loyaltyProgress' | 'cutHistory'>) => Promise<Client | null>;
   updateClientNotes: (clientId: string, note: CutFormulaNote) => void;
   deleteClient: (clientId: string) => void;
   toggleAutomationRule: (ruleId: string) => void;
@@ -841,7 +844,10 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   // ---- Appointments ----
 
-  const addAppointment = async (appointmentData: Omit<Appointment, 'id' | 'reminderStatus'>) => {
+  const addAppointment = async (
+    appointmentData: Omit<Appointment, 'id' | 'reminderStatus'>,
+    options?: { reminderEnabled?: boolean }
+  ): Promise<boolean> => {
     const reminderStatus: Appointment['reminderStatus'] = {
       sent24h: false,
       sent2h: false,
@@ -874,7 +880,7 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     if (error || !data) {
       reportError('Saving booking failed', error);
-      return;
+      return false;
     }
 
     const newAppointment: Appointment = {
@@ -887,23 +893,29 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       prev.some((a) => a.id === newAppointment.id) ? prev : [newAppointment, ...prev]
     );
 
+    const reminderEnabled = options?.reminderEnabled !== false;
+
     addToast({
-      type: 'sms',
-      title: 'Appointment Scheduled & Reminder Queued',
+      type: reminderEnabled ? 'sms' : 'success',
+      title: reminderEnabled ? 'Appointment Scheduled & Reminder Queued' : 'Appointment Scheduled',
       message: `Confirmed booking for ${appointmentData.clientName} with ${appointmentData.barberName} at ${appointmentData.time}.`
     });
 
-    pushReminderLog({
-      appointmentId: newAppointment.id,
-      clientName: appointmentData.clientName,
-      clientPhone: appointmentData.clientPhone,
-      barberName: appointmentData.barberName,
-      timeSlot: `${appointmentData.date} ${appointmentData.time}`,
-      channel: 'sms',
-      ruleTitle: 'Instant Booking Confirmation',
-      status: 'delivered',
-      messagePreview: `Hi ${appointmentData.clientName}, your cut with ${appointmentData.barberName} is set for ${appointmentData.date} at ${appointmentData.time}!`
-    });
+    if (reminderEnabled) {
+      pushReminderLog({
+        appointmentId: newAppointment.id,
+        clientName: appointmentData.clientName,
+        clientPhone: appointmentData.clientPhone,
+        barberName: appointmentData.barberName,
+        timeSlot: `${appointmentData.date} ${appointmentData.time}`,
+        channel: 'sms',
+        ruleTitle: 'Instant Booking Confirmation',
+        status: 'delivered',
+        messagePreview: `Hi ${appointmentData.clientName}, your cut with ${appointmentData.barberName} is set for ${appointmentData.date} at ${appointmentData.time}!`
+      });
+    }
+
+    return true;
   };
 
   const updateAppointmentStatus = (id: string, status: AppointmentStatus) => {
@@ -947,13 +959,11 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   // ---- Clients ----
 
-  const addClient = (
+  const addClient = async (
     clientData: Omit<Client, 'id' | 'joinedDate' | 'lastVisitDate' | 'totalVisits' | 'totalSpend' | 'loyaltyTier' | 'loyaltyProgress' | 'cutHistory'>
-  ): Client => {
+  ): Promise<Client | null> => {
     const tempId = 'client-tmp-' + Date.now();
     const today = todayStr();
-    const barberName =
-      barbers.find((b) => b.id === clientData.preferredBarberId)?.name || barbers[0]?.name || '';
 
     const newClient: Client = {
       ...clientData,
@@ -965,41 +975,34 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       totalSpend: 0,
       loyaltyTier: 'Regular',
       loyaltyProgress: { currentVisits: 0, targetVisits: 10 },
-      cutHistory: [
-        {
-          date: today,
-          barberName,
-          notes: 'Initial styling consultation and profile setup.',
-          guardSizes: clientData.stylePreferences.guardSides,
-          finishProduct: 'Matte Clay Cream'
-        }
-      ]
+      cutHistory: []
     };
 
     setClients((prev) => [newClient, ...prev]);
+
+    const { data, error } = await supabase
+      .from('clients')
+      .insert([clientToRow(newClient)])
+      .select()
+      .single();
+
+    if (error || !data) {
+      setClients((prev) => prev.filter((c) => c.id !== tempId));
+      reportError('Saving client failed', error);
+      return null;
+    }
+
+    const saved = mapClient(data);
+    setClients((prev) => prev.map((c) => (c.id === tempId ? saved : c)));
+    setSelectedClient((cur) => (cur && cur.id === tempId ? saved : cur));
+
     addToast({
       type: 'success',
       title: 'Customer Profile Created',
-      message: `${newClient.name} added with style specifications & reminder preferences.`
+      message: `${saved.name} added with style specifications & reminder preferences.`
     });
 
-    (async () => {
-      const { data, error } = await supabase
-        .from('clients')
-        .insert([clientToRow(newClient)])
-        .select()
-        .single();
-      if (error || !data) {
-        setClients((prev) => prev.filter((c) => c.id !== tempId));
-        reportError('Saving client failed', error);
-        return;
-      }
-      const saved = mapClient(data);
-      setClients((prev) => prev.map((c) => (c.id === tempId ? saved : c)));
-      setSelectedClient((cur) => (cur && cur.id === tempId ? saved : cur));
-    })();
-
-    return newClient;
+    return saved;
   };
 
   const updateClientNotes = (clientId: string, note: CutFormulaNote) => {

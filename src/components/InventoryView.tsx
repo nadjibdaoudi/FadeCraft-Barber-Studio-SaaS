@@ -41,12 +41,12 @@ export const InventoryView: React.FC = () => {
   const [newItemName, setNewItemName] = useState('');
   const [newItemSku, setNewItemSku] = useState('');
   const [newItemCategory, setNewItemCategory] = useState<InventoryCategory>('blades');
-  const [newItemStock, setNewItemStock] = useState<number>(10);
-  const [newItemThreshold, setNewItemThreshold] = useState<number>(4);
-  const [newItemUnit, setNewItemUnit] = useState('boxes');
-  const [newItemCost, setNewItemCost] = useState<number>(12.00);
-  const [newItemRetail, setNewItemRetail] = useState<number>(20.00);
-  const [newItemSupplier, setNewItemSupplier] = useState('Empire Barber Wholesale');
+  const [newItemStock, setNewItemStock] = useState<number>(0);
+  const [newItemThreshold, setNewItemThreshold] = useState<number>(1);
+  const [newItemUnit, setNewItemUnit] = useState('units');
+  const [newItemCost, setNewItemCost] = useState<number>(0);
+  const [newItemRetail, setNewItemRetail] = useState<number>(0);
+  const [newItemSupplier, setNewItemSupplier] = useState('');
 
   // Quick Restock Dialog state
   const [restockModalItem, setRestockModalItem] = useState<InventoryItem | null>(null);
@@ -55,6 +55,9 @@ export const InventoryView: React.FC = () => {
   // Calculations
   const totalValuation = inventory.reduce((acc, item) => acc + (item.currentStock * item.costPrice), 0);
   const totalUnits = inventory.reduce((acc, item) => acc + item.currentStock, 0);
+  const supplierCount = new Set(
+    inventory.map((item) => item.supplier.trim().toLowerCase()).filter(Boolean)
+  ).size;
 
   const filteredInventory = inventory.filter((item) => {
     const matchesSearch = 
@@ -89,25 +92,29 @@ export const InventoryView: React.FC = () => {
     if (!newItemName) return;
 
     addInventoryItem({
-      name: newItemName,
-      sku: newItemSku || `SKU-${Math.floor(1000 + Math.random() * 9000)}`,
+      name: newItemName.trim(),
+      sku: newItemSku.trim(),
       category: newItemCategory,
       currentStock: Number(newItemStock),
       minStockThreshold: Number(newItemThreshold),
-      unit: newItemUnit,
+      unit: newItemUnit.trim() || 'units',
       costPrice: Number(newItemCost),
       retailPrice: newItemRetail ? Number(newItemRetail) : undefined,
-      supplier: newItemSupplier,
-      lastRestockedDate: new Date().toISOString().split('T')[0],
-      usagePerDayEstimated: 0.5
+      supplier: newItemSupplier.trim(),
+      lastRestockedDate: '',
+      usagePerDayEstimated: 0
     });
 
     setIsAddModalOpen(false);
     // Reset form
     setNewItemName('');
     setNewItemSku('');
-    setNewItemStock(10);
-    setNewItemThreshold(4);
+    setNewItemStock(0);
+    setNewItemThreshold(1);
+    setNewItemCost(0);
+    setNewItemRetail(0);
+    setNewItemSupplier('');
+    setNewItemUnit('units');
   };
 
   const handleConfirmRestock = (e: React.FormEvent) => {
@@ -202,7 +209,7 @@ export const InventoryView: React.FC = () => {
           <div className="flex flex-col">
             <span className="text-[11px] text-slate-400 font-medium">Active Suppliers</span>
             <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
-              5 Distributors
+              {supplierCount} {supplierCount === 1 ? 'Supplier' : 'Suppliers'}
             </div>
           </div>
           <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">

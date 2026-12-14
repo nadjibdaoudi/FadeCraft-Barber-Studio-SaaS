@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Users, 
   Clock, 
@@ -39,6 +39,17 @@ export const WalkInWaitlistSection: React.FC = () => {
   const [preferredBarberId, setPreferredBarberId] = useState('any');
   const [notes, setNotes] = useState('');
 
+  const canAdd = services.length > 0 && barbers.length > 0;
+
+  useEffect(() => {
+    if (!isAddModalOpen) return;
+    setClientName('');
+    setClientPhone('');
+    setSelectedServiceId(services[0]?.id || '');
+    setPreferredBarberId('any');
+    setNotes('');
+  }, [isAddModalOpen]);
+
   // Live calculation of next available barber for display in banner
   const nextAvailable = suggestNextAvailableBarber('any');
 
@@ -47,20 +58,22 @@ export const WalkInWaitlistSection: React.FC = () => {
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!clientName) return;
+    if (!clientName.trim() || !canAdd) return;
 
     addWalkIn({
-      clientName,
-      clientPhone: clientPhone || '+1 (305) 555-0188',
+      clientName: clientName.trim(),
+      clientPhone: clientPhone.trim(),
       serviceId: selectedServiceId,
       preferredBarberId,
-      notes
+      notes: notes.trim()
     });
 
     // Reset & close
     setClientName('');
     setClientPhone('');
     setNotes('');
+    setSelectedServiceId(services[0]?.id || '');
+    setPreferredBarberId('any');
     setIsAddModalOpen(false);
   };
 
@@ -104,7 +117,9 @@ export const WalkInWaitlistSection: React.FC = () => {
 
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="px-4 py-2 bg-black hover:bg-slate-800 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
+            disabled={!canAdd}
+            title={canAdd ? 'Add a walk-in client' : 'Add at least one barber and one service first'}
+            className="px-4 py-2 bg-black hover:bg-slate-800 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors shadow-xs"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Add Walk-in</span>
@@ -141,7 +156,9 @@ export const WalkInWaitlistSection: React.FC = () => {
                     </span>
                     <div className="flex flex-col">
                       <span className="text-xs font-bold text-slate-900">{walkIn.clientName}</span>
-                      <span className="text-[11px] text-slate-400 font-mono">{walkIn.clientPhone}</span>
+                      <span className="text-[11px] text-slate-400 font-mono">
+                        {walkIn.clientPhone || 'No phone number'}
+                      </span>
                     </div>
                   </div>
 
@@ -193,8 +210,9 @@ export const WalkInWaitlistSection: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => callWalkIn(walkIn.id)}
-                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-black transition-colors"
-                    title="Send SMS buzzer to client"
+                    disabled={!walkIn.clientPhone}
+                    className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 hover:text-black disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title={walkIn.clientPhone ? 'Send SMS buzzer to client' : 'No phone number on file'}
                   >
                     <Send className="w-3.5 h-3.5" />
                   </button>
@@ -257,7 +275,7 @@ export const WalkInWaitlistSection: React.FC = () => {
 
               <div>
                 <label className="text-xs font-bold text-slate-900 block mb-1">
-                  Phone Number (For SMS Ready Buzzer)
+                  Phone Number (optional · SMS buzzer)
                 </label>
                 <input
                   type="tel"
