@@ -64,7 +64,7 @@ export const Sidebar: React.FC = () => {
     { id: 'today', label: 'Today', icon: Clock },
     { id: 'clients', label: 'Clients', icon: Users, badge: totalClients.toString() },
     { id: 'bookings', label: 'Bookings & Chairs', icon: Scissors, badge: todayAppointments.toString() },
-    { id: 'billing', label: 'Billing & POS', icon: Receipt, badge: todayRevenue > 0 ? formatMoneyShort(todayRevenue) : undefined },
+    { id: 'billing', label: 'Billing & POS', icon: Receipt, badge: isOwner && todayRevenue > 0 ? formatMoneyShort(todayRevenue) : undefined },
     { id: 'calendar', label: 'Calendar', icon: Calendar },
     { id: 'reminders', label: 'Reminders & SMS', icon: MessageSquare, badge: remindersToday > 0 ? remindersToday.toString() : undefined },
   ];

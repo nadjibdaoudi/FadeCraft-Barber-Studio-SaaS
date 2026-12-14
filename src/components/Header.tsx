@@ -30,13 +30,13 @@ export const Header: React.FC = () => {
       case 'bookings': return 'Booking System & Chair Manager';
       case 'billing': return 'Customer Billing & POS Invoices';
       case 'calendar': return 'Master Salon Calendar';
-      case 'reminders': return 'Automated Reminders & SMS Delivery';
+      case 'reminders': return 'Automated WhatsApp Reminders';
       case 'assistant': return 'Gemini Studio AI Assistant';
       case 'barbers': return 'Barber Shifts & Chair Roster';
       case 'inventory': return 'Barber Supplies & Inventory Control';
       case 'analytics': return 'Salon Performance & Metrics';
       case 'automations': return 'Smart Automation Engine';
-      case 'settings': return 'Salon & SMS Gateway Settings';
+      case 'settings': return 'Salon & WhatsApp Settings';
       default: return 'Dashboard';
     }
   };
@@ -112,7 +112,7 @@ export const Header: React.FC = () => {
           <button
             onClick={() => setShowNotifications(!showNotifications)}
             className="w-9 h-9 flex items-center justify-center rounded-full hover:bg-slate-100 transition-colors relative text-slate-600"
-            title="Notifications & SMS alerts"
+            title="Notifications & WhatsApp alerts"
           >
             <Bell className="w-4 h-4" />
             {toasts.length > 0 && (

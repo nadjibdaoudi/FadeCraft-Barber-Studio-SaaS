@@ -96,7 +96,7 @@ interface SalonContextType {
   updateClientNotes: (clientId: string, note: CutFormulaNote) => void;
   deleteClient: (clientId: string) => void;
   toggleAutomationRule: (ruleId: string) => void;
-  sendSimulatedReminder: (appointmentId: string, channel: ReminderChannel, ruleTitle: string) => void;
+  sendSimulatedReminder: (appointmentId: string, channel: ReminderChannel, ruleTitle: string) => Promise<void>;
 
   // Barber Shift Management Actions
   updateBarberShifts: (barberId: string, shifts: DayShift[]) => void;
@@ -152,7 +152,7 @@ interface SalonContextType {
   createInvoice: (invoiceData: Omit<Invoice, 'id' | 'date' | 'time'>) => Invoice;
   settleInvoice: (invoiceId: string, paymentMethod: PaymentMethod, tipAmount: number) => void;
   refundInvoice: (invoiceId: string) => void;
-  sendReceiptSms: (invoiceId: string) => void;
+  sendReceiptSms: (invoiceId: string) => Promise<void>;
 }
 
 const SalonContext = createContext<SalonContextType | undefined>(undefined);
@@ -196,6 +196,59 @@ const todayName = (): DayOfWeek => DAYS[(new Date().getDay() + 6) % 7];
 
 const avatarFor = (name: string) =>
   `https://ui-avatars.com/api/?name=${encodeURIComponent(name || '?')}&background=161618&color=ffffff&size=100`;
+
+// Sends through /api/send-whatsapp so the Meta access token never reaches the browser.
+// Used when the WhatsApp API is not configured yet: open WhatsApp with the text pre-filled so
+// staff can send it themselves. The log then says "manual", never "sent".
+const whatsappWebLink = (phone: string, message: string) => {
+  let digits = String(phone || '').replace(/[^\d+]/g, '');
+  if (digits.startsWith('+')) digits = digits.slice(1);
+  else if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = '213' + digits.slice(1);
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+};
+
+type WhatsAppResult = { ok: boolean; manual?: boolean; link?: string; error?: string };
+
+const sendWhatsAppMessage = async (
+  to: string,
+  message: string,
+  templateParams: string[] = []
+): Promise<WhatsAppResult> => {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return { ok: false, error: 'No active sign-in session.' };
+
+  try {
+    const res = await fetch('/api/send-whatsapp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ to, message, templateParams })
+    });
+    const payload: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (payload?.code === 'not_configured') {
+        const link = whatsappWebLink(to, message);
+        const opened = window.open(link, '_blank', 'noopener,noreferrer');
+        return {
+          ok: false,
+          manual: true,
+          link,
+          error: opened
+            ? 'WhatsApp API is not configured yet; the chat was opened so you can send it yourself.'
+            : 'WhatsApp API is not configured yet, and the browser blocked the chat window.'
+        };
+      }
+      return { ok: false, error: typeof payload?.error === 'string' ? payload.error : `Provider returned ${res.status}` };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Could not reach the messaging service.' };
+  }
+};
 
 // DB ids are positive integers. Anything else (temporary ids) returns null.
 const dbId = (id: string | number | null | undefined): number | null => {
@@ -896,23 +949,44 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const reminderEnabled = options?.reminderEnabled !== false;
 
     addToast({
-      type: reminderEnabled ? 'sms' : 'success',
-      title: reminderEnabled ? 'Appointment Scheduled & Reminder Queued' : 'Appointment Scheduled',
+      type: 'success',
+      title: 'Appointment Scheduled',
       message: `Confirmed booking for ${appointmentData.clientName} with ${appointmentData.barberName} at ${appointmentData.time}.`
     });
 
     if (reminderEnabled) {
+      const message = `Hi ${appointmentData.clientName}, your cut with ${appointmentData.barberName} is set for ${appointmentData.date} at ${appointmentData.time}!`;
+      const delivery = appointmentData.clientPhone
+        ? await sendWhatsAppMessage(appointmentData.clientPhone, message, [
+            appointmentData.clientName,
+            appointmentData.barberName,
+            `${appointmentData.date} ${appointmentData.time}`
+          ])
+        : { ok: false, error: 'No phone number on file.' };
+
       pushReminderLog({
         appointmentId: newAppointment.id,
         clientName: appointmentData.clientName,
         clientPhone: appointmentData.clientPhone,
         barberName: appointmentData.barberName,
         timeSlot: `${appointmentData.date} ${appointmentData.time}`,
-        channel: 'sms',
+        channel: 'whatsapp',
         ruleTitle: 'Instant Booking Confirmation',
-        status: 'delivered',
-        messagePreview: `Hi ${appointmentData.clientName}, your cut with ${appointmentData.barberName} is set for ${appointmentData.date} at ${appointmentData.time}!`
+        status: delivery.ok ? 'sent' : delivery.manual ? 'manual' : 'failed',
+        messagePreview: delivery.ok
+          ? message
+          : delivery.manual
+            ? `Opened in WhatsApp for manual sending. ${message}`
+            : `Not sent: ${delivery.error}. Message: ${message}`
       });
+
+      if (!delivery.ok) {
+        addToast({
+          type: delivery.manual ? 'whatsapp' : 'info',
+          title: delivery.manual ? 'WhatsApp opened' : 'WhatsApp confirmation not sent',
+          message: delivery.error || 'The provider rejected the message.'
+        });
+      }
     }
 
     return true;
@@ -1050,9 +1124,62 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
   };
 
-  const sendSimulatedReminder = (appointmentId: string, channel: ReminderChannel, ruleTitle: string) => {
+  const sendSimulatedReminder = async (
+    appointmentId: string,
+    channel: ReminderChannel,
+    ruleTitle: string
+  ) => {
     const apt = appointments.find((a) => a.id === appointmentId);
     if (!apt) return;
+
+    const message = `Hi ${apt.clientName}, this is FadeCraft Studio! Reminder for your ${apt.serviceName} with ${apt.barberName} at ${apt.time}. Reply 1 to CONFIRM.`;
+
+    if (channel !== 'whatsapp') {
+      pushReminderLog({
+        appointmentId,
+        clientName: apt.clientName,
+        clientPhone: apt.clientPhone,
+        barberName: apt.barberName,
+        timeSlot: `${apt.date} ${apt.time}`,
+        channel,
+        ruleTitle,
+        status: 'failed',
+        messagePreview: `Not sent: SMS/e-mail providers are not connected yet. Message: ${message}`
+      });
+      addToast({
+        type: 'info',
+        title: 'SMS is not connected',
+        message: 'Choose WhatsApp as the channel, or connect a real SMS provider first.'
+      });
+      return;
+    }
+
+    if (!apt.clientPhone) {
+      pushReminderLog({
+        appointmentId,
+        clientName: apt.clientName,
+        clientPhone: apt.clientPhone,
+        barberName: apt.barberName,
+        timeSlot: `${apt.date} ${apt.time}`,
+        channel,
+        ruleTitle,
+        status: 'failed',
+        messagePreview: 'Not sent: the client has no phone number on file.'
+      });
+      addToast({
+        type: 'info',
+        title: 'No phone number',
+        message: `${apt.clientName} has no phone number on file.`
+      });
+      return;
+    }
+
+    const delivery = await sendWhatsAppMessage(apt.clientPhone, message, [
+      apt.clientName,
+      apt.serviceName,
+      apt.time,
+      apt.barberName
+    ]);
 
     pushReminderLog({
       appointmentId,
@@ -1060,16 +1187,29 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       clientPhone: apt.clientPhone,
       barberName: apt.barberName,
       timeSlot: `${apt.date} ${apt.time}`,
-      channel,
+      channel: 'whatsapp',
       ruleTitle,
-      status: 'delivered',
-      messagePreview: `Hi ${apt.clientName}, this is FadeCraft Studio! Reminder for your ${apt.serviceName} with ${apt.barberName} at ${apt.time}. Reply 1 to CONFIRM.`
+      status: delivery.ok ? 'sent' : delivery.manual ? 'manual' : 'failed',
+      messagePreview: delivery.ok
+        ? message
+        : delivery.manual
+          ? `Opened in WhatsApp for manual sending. ${message}`
+          : `Not sent: ${delivery.error}. Message: ${message}`
     });
+
+    if (!delivery.ok) {
+      addToast({
+        type: delivery.manual ? 'whatsapp' : 'info',
+        title: delivery.manual ? 'WhatsApp opened' : 'WhatsApp message not sent',
+        message: delivery.error || 'The provider rejected the message.'
+      });
+      return;
+    }
 
     const reminderStatus = {
       ...apt.reminderStatus,
-      lastSentChannel: channel,
-      lastSentTimestamp: `Sent just now via ${channel.toUpperCase()}`
+      lastSentChannel: 'whatsapp' as ReminderChannel,
+      lastSentTimestamp: 'Sent just now via WhatsApp'
     };
     setAppointments((prev) => prev.map((a) => (a.id === appointmentId ? { ...a, reminderStatus } : a)));
     const n = dbId(appointmentId);
@@ -1081,8 +1221,8 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
 
     addToast({
-      type: channel === 'whatsapp' ? 'whatsapp' : 'sms',
-      title: `Instant ${channel.toUpperCase()} Reminder Sent`,
+      type: 'whatsapp',
+      title: 'WhatsApp Reminder Sent',
       message: `Dispatched to ${apt.clientName} (${apt.clientPhone}) for Chair #${apt.chairNumber}.`
     });
   };
@@ -1529,7 +1669,7 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       durationMinutes: item.serviceDurationMinutes,
       status: 'in_chair',
       notes: item.notes || 'Walk-in guest seated from waitlist queue'
-    });
+    }, { reminderEnabled: false });
 
     if (item.suggestedBarberId) {
       mutateBarber(item.suggestedBarberId, (b) => ({ ...b, status: 'in_service' }), true);
@@ -1542,16 +1682,40 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     });
   };
 
-  const callWalkIn = (walkInId: string) => {
+  const callWalkIn = async (walkInId: string) => {
     const item = walkIns.find((w) => w.id === walkInId);
     if (!item) return;
 
     setWalkIns((prev) => prev.map((w) => (w.id === walkInId ? { ...w, status: 'called' } : w)));
     setWalkInStatus(walkInId, 'called');
 
+    if (!item.clientPhone) {
+      addToast({
+        type: 'info',
+        title: 'No phone number',
+        message: `${item.clientName} has no phone number on file.`
+      });
+      return;
+    }
+
+    const message = `Hi ${item.clientName}, your chair with ${item.suggestedBarberName} is ready now at FadeCraft Studio!`;
+    const delivery = await sendWhatsAppMessage(item.clientPhone, message, [
+      item.clientName,
+      item.suggestedBarberName
+    ]);
+
+    if (!delivery.ok) {
+      addToast({
+        type: delivery.manual ? 'whatsapp' : 'info',
+        title: delivery.manual ? 'WhatsApp opened' : 'WhatsApp buzzer not sent',
+        message: delivery.error || 'The provider rejected the message.'
+      });
+      return;
+    }
+
     addToast({
-      type: 'sms',
-      title: 'Buzzer SMS Dispatched to Client',
+      type: 'whatsapp',
+      title: 'WhatsApp Buzzer Sent',
       message: `Sent to ${item.clientName} (${item.clientPhone}): "Your chair with ${item.suggestedBarberName} is ready now!"`
     });
   };
@@ -1798,20 +1962,53 @@ export const SalonProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     });
   };
 
-  const sendReceiptSms = (invoiceId: string) => {
+  const sendReceiptSms = async (invoiceId: string) => {
     const inv = invoicesRef.current.find((i) => i.id === invoiceId);
     if (!inv) return;
 
+    const lines = inv.items
+      .map((item) => `${item.quantity}x ${item.name}`)
+      .join(', ');
+    const message =
+      `FadeCraft Studio receipt ${inv.id}\n` +
+      `${inv.clientName} — ${inv.barberName}\n` +
+      `${lines || 'Services'}\n` +
+      `Total: $${inv.totalAmount.toFixed(2)} (${inv.paymentMethod.replace('_', ' ')})\n` +
+      `Thank you!`;
+
+    if (!inv.clientPhone) {
+      addToast({
+        type: 'info',
+        title: 'No phone number',
+        message: `${inv.clientName} has no phone number on file, so the receipt cannot be sent.`
+      });
+      return;
+    }
+
+    const delivery = await sendWhatsAppMessage(inv.clientPhone, message, [
+      inv.id,
+      inv.totalAmount.toFixed(2)
+    ]);
+
+    if (!delivery.ok) {
+      addToast({
+        type: delivery.manual ? 'whatsapp' : 'info',
+        title: delivery.manual ? 'WhatsApp opened' : 'Receipt not sent',
+        message: delivery.error || 'The provider rejected the message.'
+      });
+      return;
+    }
+
     const list = invoicesRef.current.map((i) =>
-      i.id === invoiceId ? { ...i, receiptSentVia: 'sms' as Invoice['receiptSentVia'] } : i
+      i.id === invoiceId ? { ...i, receiptSentVia: 'whatsapp' as Invoice['receiptSentVia'] } : i
     );
     invoicesRef.current = list;
     setInvoices(list);
-    patchInvoice(invoiceId, { receipt_sent_via: 'sms' });
+    patchInvoice(invoiceId, { receipt_sent_via: 'whatsapp' });
 
     addToast({
-      type: 'sms',
-      title: 'Digital Receipt SMS Sent',
+      type: 'whatsapp',
+      title: 'Receipt Sent on WhatsApp',
       message: `Receipt for ${inv.id} ($${inv.totalAmount.toFixed(2)}) sent to ${inv.clientName} (${inv.clientPhone}).`
     });
   };

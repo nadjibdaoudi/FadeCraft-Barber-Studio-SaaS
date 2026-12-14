@@ -10,10 +10,11 @@ import {
   TrendingUp, 
   RefreshCw,
   BellRing,
-  ArrowUpRight
+  ArrowUpRight,
+  XCircle
 } from 'lucide-react';
 import { useSalon } from '../context/SalonContext';
-import { AutomationRule, ReminderChannel } from '../types';
+import { AutomationRule, ReminderChannel, ReminderLog } from '../types';
 
 export const AutomationsView: React.FC = () => {
   const { 
@@ -22,27 +23,41 @@ export const AutomationsView: React.FC = () => {
     reminderLogs, 
     clients, 
     appointments, 
-    sendSimulatedReminder 
+    sendSimulatedReminder,
+    shop
   } = useSalon();
 
   const [selectedRuleId, setSelectedRuleId] = useState<string>(automations[0]?.id || 'rule-1');
-  const [selectedChannel, setSelectedChannel] = useState<ReminderChannel>('sms');
+  const [selectedChannel, setSelectedChannel] = useState<ReminderChannel>('whatsapp');
   const [testClientId, setTestClientId] = useState<string>(clients[0]?.id || '');
 
   const activeRule = automations.find((r) => r.id === selectedRuleId) || automations[0];
   const testClient = clients.find((c) => c.id === testClientId) || clients[0];
   const testAppointment = appointments.find((a) => a.clientId === testClient?.id) || appointments[0];
 
+  const statusStyles = (status: ReminderLog['status']) => {
+    switch (status) {
+      case 'failed':
+        return 'bg-rose-50 text-rose-700 border-rose-200';
+      case 'queued':
+        return 'bg-amber-50 text-amber-700 border-amber-200';
+      case 'manual':
+        return 'bg-sky-50 text-sky-700 border-sky-200';
+      default:
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    }
+  };
+
   // Generate preview text replacing variables
   const formatTemplatePreview = (template: string) => {
     return template
       .replace(/{client_name}/g, testClient?.name || 'Client')
-      .replace(/{barber_name}/g, testAppointment?.barberName || 'Marcus Vance')
-      .replace(/{service_name}/g, testAppointment?.serviceName || 'Signature Skin Fade')
-      .replace(/{appointment_time}/g, testAppointment?.time || '14:30')
+      .replace(/{barber_name}/g, testAppointment?.barberName || 'Your barber')
+      .replace(/{service_name}/g, testAppointment?.serviceName || 'Your service')
+      .replace(/{appointment_time}/g, testAppointment?.time || '--:--')
       .replace(/{chair_number}/g, (testAppointment?.chairNumber || 1).toString())
-      .replace(/{booking_link}/g, 'fadecraft.studio/b/8x92')
-      .replace(/{quick_book_url}/g, 'fadecraft.studio/rebook');
+      .replace(/{booking_link}/g, window.location.origin)
+      .replace(/{quick_book_url}/g, window.location.origin);
   };
 
   const handleTestSend = () => {
@@ -66,7 +81,7 @@ export const AutomationsView: React.FC = () => {
             </h2>
           </div>
           <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Autonomous multi-channel engine sending 24h confirmations, 2h chair-ready alerts, and smart 28-day fade recall triggers via SMS & WhatsApp.
+            Autonomous reminder engine sending 24h confirmations, 2h chair-ready alerts, and smart 28-day fade recall triggers via WhatsApp.
           </p>
         </div>
 
@@ -194,7 +209,7 @@ export const AutomationsView: React.FC = () => {
                   selectedChannel === 'sms' ? 'bg-white text-slate-900 shadow-2xs font-bold' : 'text-slate-500'
                 }`}
               >
-                SMS
+                SMS (off)
               </button>
               <button
                 onClick={() => setSelectedChannel('whatsapp')}
@@ -235,11 +250,11 @@ export const AutomationsView: React.FC = () => {
             <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-xs">
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-full bg-white text-black flex items-center justify-center font-bold text-[10px]">
-                  K
+                  {(shop?.name || 'FadeCraft').slice(0, 1).toUpperCase()}
                 </div>
                 <div className="flex flex-col">
-                  <span className="font-bold text-white leading-tight">Keystone Barber</span>
-                  <span className="text-[9px] text-emerald-400">Verified Business</span>
+                  <span className="font-bold text-white leading-tight">{shop?.name || 'FadeCraft Barber Studio'}</span>
+                  <span className="text-[9px] text-emerald-400">WhatsApp business account</span>
                 </div>
               </div>
               <span className="text-[10px] text-slate-500 font-mono">14:30</span>
@@ -289,7 +304,7 @@ export const AutomationsView: React.FC = () => {
               Automated Dispatch & Confirmation Audit Log
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Live transmission records, carrier delivery confirmations, and client feedback response telemetry.
+              Every WhatsApp send attempt: accepted by the provider, failed, or opened for manual sending.
             </p>
           </div>
           <span className="text-xs font-mono text-slate-500">
@@ -336,8 +351,14 @@ export const AutomationsView: React.FC = () => {
                     {log.messagePreview}
                   </td>
                   <td className="py-3 text-right">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase">
-                      <CheckCircle2 className="w-3 h-3" />
+                    <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border uppercase ${statusStyles(log.status)}`}>
+                      {log.status === 'failed' ? (
+                        <XCircle className="w-3 h-3" />
+                      ) : log.status === 'queued' || log.status === 'manual' ? (
+                        <Clock className="w-3 h-3" />
+                      ) : (
+                        <CheckCircle2 className="w-3 h-3" />
+                      )}
                       {log.status}
                     </span>
                   </td>

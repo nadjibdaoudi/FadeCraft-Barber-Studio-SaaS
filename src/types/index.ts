@@ -141,7 +141,7 @@ export interface ReminderLog {
   channel: ReminderChannel;
   ruleTitle: string;
   timestamp: string;
-  status: 'delivered' | 'confirmed' | 'failed' | 'clicked';
+  status: 'queued' | 'sent' | 'delivered' | 'confirmed' | 'failed' | 'clicked' | 'manual';
   messagePreview: string;
 }
 
@@ -236,7 +236,7 @@ export interface Invoice {
   date: string; // "2026-09-29"
   time: string; // "14:45"
   notes?: string;
-  receiptSentVia?: 'sms' | 'email' | 'none';
+  receiptSentVia?: 'sms' | 'email' | 'whatsapp' | 'none';
 }
 
 

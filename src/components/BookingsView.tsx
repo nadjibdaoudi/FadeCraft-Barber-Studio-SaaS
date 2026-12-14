@@ -255,7 +255,7 @@ export const BookingsView: React.FC = () => {
                       <span>{apt.reminderStatus.lastSentTimestamp || 'Automated queue active'}</span>
                     </div>
                     <button
-                      onClick={() => sendSimulatedReminder(apt.id, 'sms', 'Manual Salon Ping')}
+                      onClick={() => sendSimulatedReminder(apt.id, 'whatsapp', 'Manual Salon Ping')}
                       className="text-slate-600 hover:text-black font-semibold text-[10px] underline"
                     >
                       Resend SMS

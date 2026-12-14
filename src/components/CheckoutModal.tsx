@@ -31,6 +31,7 @@ export const CheckoutModal: React.FC = () => {
     inventory, 
     adjustInventoryStock,
     createInvoice,
+    sendReceiptSms,
     setSelectedInvoice,
     setIsReceiptModalOpen,
     shop
@@ -215,7 +216,7 @@ export const CheckoutModal: React.FC = () => {
       },
       status: 'paid',
       notes: notes || (checkoutAppointment ? `Settled from appointment ${checkoutAppointment.id}` : 'Direct POS checkout'),
-      receiptSentVia: sendReceiptViaSms ? 'sms' : 'none'
+      receiptSentVia: 'none'
     });
 
     // Reduce stock for retail items only now that the sale is paid
@@ -229,6 +230,7 @@ export const CheckoutModal: React.FC = () => {
     setCheckoutAppointment(null);
     setSelectedInvoice(created);
     setIsReceiptModalOpen(true);
+    if (sendReceiptViaSms) void sendReceiptSms(created.id);
   };
 
   return (
@@ -295,7 +297,7 @@ export const CheckoutModal: React.FC = () => {
                   />
                   <input
                     type="text"
-                    placeholder="Phone for SMS Receipt"
+                    placeholder="Phone for WhatsApp Receipt"
                     value={guestPhone}
                     onChange={(e) => setGuestPhone(e.target.value)}
                     className="text-xs px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
@@ -533,12 +535,12 @@ export const CheckoutModal: React.FC = () => {
             </div>
           </div>
 
-          {/* SMS Receipt Toggle */}
+          {/* WhatsApp Receipt Toggle */}
           <div className="flex items-center justify-between p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
             <div className="flex items-center gap-2">
               <Smartphone className="w-4 h-4 text-slate-600" />
               <div className="flex flex-col">
-                <span className="text-xs font-semibold text-slate-800">Dispatch Digital SMS Receipt</span>
+                <span className="text-xs font-semibold text-slate-800">Send Digital WhatsApp Receipt</span>
                 <span className="text-[10px] text-slate-400">
                   Sends itemized receipt with validated parking info directly to client's phone.
                 </span>

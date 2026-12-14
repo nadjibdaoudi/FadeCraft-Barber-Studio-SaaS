@@ -11,7 +11,6 @@ import {
   MessageSquare, 
   Sparkles, 
   FileText, 
-  ShieldCheck, 
   Coffee, 
   AlertCircle,
   Receipt,
@@ -298,16 +297,15 @@ export const ClientDetailModal: React.FC = () => {
                 <MessageSquare className="w-4 h-4 text-slate-700" />
                 <h3 className="text-sm font-bold text-slate-900">Automated Reminder Channel Status</h3>
               </div>
-              <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                SMS Verified
+              <span className="text-[11px] text-slate-500 font-semibold">
+                WhatsApp only
               </span>
             </div>
 
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 flex items-center justify-between text-xs">
               <div className="flex flex-col">
                 <span className="font-semibold text-slate-800">
-                  24h SMS & WhatsApp Automated Triggers
+                  24h WhatsApp Automated Triggers
                 </span>
                 <span className="text-[11px] text-slate-400">
                   Sends notice 24h prior, followed by 2h chair-ready direction pin.
@@ -317,12 +315,12 @@ export const ClientDetailModal: React.FC = () => {
                 onClick={() => {
                   const apt = clientAppointments[0];
                   if (apt) {
-                    sendSimulatedReminder(apt.id, 'sms', 'Manual Client Ping');
+                    sendSimulatedReminder(apt.id, 'whatsapp', 'Manual Client Ping');
                   }
                 }}
                 className="px-3 py-1.5 bg-black text-white hover:bg-slate-800 text-xs font-medium rounded-lg shadow-2xs"
               >
-                Send Test SMS
+                Send Test WhatsApp
               </button>
             </div>
           </div>

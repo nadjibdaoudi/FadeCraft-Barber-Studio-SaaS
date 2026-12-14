@@ -9,6 +9,7 @@ import {
   Clock
 } from 'lucide-react';
 import { useSalon } from '../context/SalonContext';
+import { useAuth } from '../context/AuthContext';
 import { WalkInWaitlistSection } from './WalkInWaitlistSection';
 import {
   addDays,
@@ -66,6 +67,9 @@ export const DashboardView: React.FC = () => {
     setRevenueGoal,
     sendSimulatedReminder
   } = useSalon();
+
+  const { role } = useAuth();
+  const isOwner = role === 'owner';
 
   const now = new Date();
   const year = now.getFullYear();
@@ -136,9 +140,11 @@ export const DashboardView: React.FC = () => {
   const recentLogs = reminderLogs.filter(
     (l) => l.timestamp === 'Just now' || l.timestamp.slice(0, 10) >= weekStart
   );
-  const deliveredLogs = recentLogs.filter((l) => l.status === 'delivered').length;
+  const acceptedLogs = recentLogs.filter(
+    (l) => l.status === 'sent' || l.status === 'delivered' || l.status === 'confirmed' || l.status === 'clicked'
+  ).length;
   const deliveryRate =
-    recentLogs.length > 0 ? Math.round((deliveredLogs / recentLogs.length) * 1000) / 10 : null;
+    recentLogs.length > 0 ? Math.round((acceptedLogs / recentLogs.length) * 1000) / 10 : null;
   const activeRules = automations.filter((a) => a.active).length;
 
   const handleClientClick = (clientId: string) => {
@@ -164,7 +170,7 @@ export const DashboardView: React.FC = () => {
                 <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs">
                   ◎
                 </span>
-                <span className="text-xs font-medium text-zinc-300">Revenue to goal</span>
+                <span className="text-xs font-medium text-zinc-300">{isOwner ? 'Revenue to goal' : 'My sales this year'}</span>
               </div>
               <div className="bg-[#242428] text-zinc-300 px-2.5 py-1 rounded-lg text-xs font-mono border border-zinc-700/60">
                 <span>{year}</span>
@@ -177,19 +183,23 @@ export const DashboardView: React.FC = () => {
                 <h2 className="text-3xl lg:text-4xl font-bold tracking-tight text-white font-mono tabular-nums">
                   {formatMoney(yearRevenue)}
                 </h2>
-                <button
-                  type="button"
-                  onClick={handleSetGoal}
-                  className="flex items-center gap-1.5 px-3 py-1 bg-[#FEE500] text-black font-semibold text-xs rounded-full shadow-xs"
-                >
-                  <span>▣</span>
-                  <span>{goal > 0 ? `${goalPct}% of goal` : 'Set goal'}</span>
-                </button>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={handleSetGoal}
+                    className="flex items-center gap-1.5 px-3 py-1 bg-[#FEE500] text-black font-semibold text-xs rounded-full shadow-xs"
+                  >
+                    <span>▣</span>
+                    <span>{goal > 0 ? `${goalPct}% of goal` : 'Set goal'}</span>
+                  </button>
+                )}
               </div>
               <p className="text-xs text-zinc-400">
-                {goal > 0
-                  ? `Paid revenue in ${year}, out of a ${formatMoney(goal)} goal`
-                  : `Paid revenue in ${year}. Tap "Set goal" to track a yearly target.`}
+                {isOwner
+                  ? goal > 0
+                    ? `Paid revenue in ${year}, out of a ${formatMoney(goal)} goal`
+                    : `Paid revenue in ${year}. Tap "Set goal" to track a yearly target.`
+                  : `Paid revenue from the invoices you settled in ${year}.`}
               </p>
             </div>
 
@@ -245,7 +255,7 @@ export const DashboardView: React.FC = () => {
           {/* Bottom Card Summary Row */}
           <div className="pt-4 border-t border-zinc-800/80 grid grid-cols-3 gap-2 text-left">
             <div className="flex flex-col">
-              <span className="text-[11px] text-zinc-500">Paid this year</span>
+              <span className="text-[11px] text-zinc-500">{isOwner ? 'Paid this year' : 'My paid visits'}</span>
               <span className="text-xs font-semibold text-zinc-200 mt-0.5">
                 {yearCuts} {yearCuts === 1 ? 'visit' : 'visits'}
               </span>
@@ -270,12 +280,16 @@ export const DashboardView: React.FC = () => {
 
           {/* Card 1: Today's revenue */}
           <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs flex flex-col justify-between hover:border-slate-300 transition-colors">
-            <span className="text-xs font-medium text-slate-500">Today's revenue</span>
+            <span className="text-xs font-medium text-slate-500">{isOwner ? "Today's revenue" : 'My sales today'}</span>
             <div className="flex flex-col gap-1 mt-3">
               <div className="text-2xl lg:text-3xl font-bold font-mono text-slate-900 tracking-tight">
                 {formatMoney(todayRevenue)}
               </div>
-              <Delta pct={pctChange(todayRevenue, yesterdayRevenue)} label="vs yesterday" />
+              {isOwner ? (
+                <Delta pct={pctChange(todayRevenue, yesterdayRevenue)} label="vs yesterday" />
+              ) : (
+                <div className="text-[11px] text-slate-400">From the invoices you created today</div>
+              )}
             </div>
           </div>
 
@@ -294,7 +308,7 @@ export const DashboardView: React.FC = () => {
 
           {/* Card 3: Average ticket (30 days) */}
           <div className="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-2xs flex flex-col justify-between hover:border-slate-300 transition-colors">
-            <span className="text-xs font-medium text-slate-500">Avg ticket · last 30 days</span>
+            <span className="text-xs font-medium text-slate-500">{isOwner ? 'Avg ticket · last 30 days' : 'My avg ticket · 30 days'}</span>
             <div className="flex flex-col gap-1 mt-3">
               <div className="text-2xl lg:text-3xl font-bold font-mono text-slate-900 tracking-tight">
                 {last30.length > 0 ? formatMoney(avg30) : '—'}
@@ -481,7 +495,7 @@ export const DashboardView: React.FC = () => {
             </span>
             <span className="text-xs text-slate-500">
               {deliveryRate !== null
-                ? `${deliveryRate}% delivery rate across ${recentLogs.length} messages in the last 7 days.`
+                ? `${deliveryRate}% accepted by WhatsApp across ${recentLogs.length} messages in the last 7 days.`
                 : 'No reminders sent in the last 7 days.'}
             </span>
           </div>
@@ -499,12 +513,12 @@ export const DashboardView: React.FC = () => {
             onClick={() => {
               if (!nextAppointment) return;
               const rule = automations.find((a) => a.active) || automations[0];
-              sendSimulatedReminder(nextAppointment.id, 'sms', rule ? rule.title : 'Manual reminder');
+              sendSimulatedReminder(nextAppointment.id, 'whatsapp', rule ? rule.title : 'Manual reminder');
             }}
             className="px-4 py-2 bg-black hover:bg-slate-800 text-white text-xs font-semibold rounded-xl flex items-center gap-1.5 transition-colors shadow-xs disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Test Send Next SMS</span>
+            <span>Send WhatsApp Now</span>
           </button>
         </div>
       </div>

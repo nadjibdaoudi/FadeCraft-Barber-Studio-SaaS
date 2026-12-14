@@ -44,7 +44,7 @@ export const CommandPalette: React.FC = () => {
     { label: 'Track Barber Supplies & Low-Stock Alerts', icon: Package, action: () => setActiveTab('inventory') },
     { label: 'Add New Customer Profile', icon: User, action: () => setIsNewClientModalOpen(true) },
     { label: 'Manage Barber Shifts & Breaks', icon: Calendar, action: () => setActiveTab('barbers') },
-    { label: 'Go to Smart Automations & SMS Triggers', icon: Sparkles, action: () => setActiveTab('automations') },
+    { label: 'Go to Smart Automations & WhatsApp Triggers', icon: Sparkles, action: () => setActiveTab('automations') },
     { label: 'Open Salon Settings & Gateway', icon: Settings, action: () => setActiveTab('settings') },
   ];
 

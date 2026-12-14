@@ -114,7 +114,7 @@ export const NewClientModal: React.FC = () => {
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-slate-900 block mb-1">Phone Number (SMS)</label>
+              <label className="text-xs font-bold text-slate-900 block mb-1">Phone Number (WhatsApp)</label>
               <input
                 type="tel"
                 required
@@ -213,7 +213,7 @@ export const NewClientModal: React.FC = () => {
                   onChange={(e) => setEnableSms(e.target.checked)}
                   className="accent-black"
                 />
-                <span className="text-slate-700">SMS Reminders</span>
+                <span className="text-slate-700">WhatsApp Reminders</span>
               </label>
               <label className="flex items-center gap-1.5 cursor-pointer">
                 <input

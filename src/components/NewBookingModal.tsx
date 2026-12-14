@@ -293,7 +293,7 @@ export const NewBookingModal: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">Phone (SMS Reminders)</label>
+                  <label className="text-[11px] font-semibold text-slate-600 block mb-1">Phone (WhatsApp Reminders)</label>
                   <input
                     type="tel"
                     required
@@ -476,7 +476,7 @@ export const NewBookingModal: React.FC = () => {
                   Automated Appointment Reminders
                 </span>
                 <span className="text-[11px] text-slate-500">
-                  Queues the 24h confirmation in the reminder log. No SMS provider is connected yet.
+                  Sends a WhatsApp confirmation now, or opens WhatsApp with the message ready if the API is not configured.
                 </span>
               </div>
             </div>

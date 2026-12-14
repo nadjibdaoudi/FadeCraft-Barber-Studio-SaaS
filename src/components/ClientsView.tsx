@@ -186,7 +186,7 @@ export const ClientsView: React.FC = () => {
                     onClick={(e) => {
                       e.stopPropagation();
                       if (nextAppt) {
-                        sendSimulatedReminder(nextAppt.id, 'sms', 'Quick Customer Notice');
+                        sendSimulatedReminder(nextAppt.id, 'whatsapp', 'Quick Customer Notice');
                       } else {
                         setSelectedClient(client);
                       }

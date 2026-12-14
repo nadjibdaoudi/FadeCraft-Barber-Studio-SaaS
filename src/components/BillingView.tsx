@@ -22,6 +22,8 @@ import {
   X
 } from 'lucide-react';
 import { useSalon } from '../context/SalonContext';
+import { useAuth } from '../context/AuthContext';
+import { todayStr } from '../utils/metrics';
 import { Invoice, InvoiceStatus, PaymentMethod } from '../types';
 
 export const BillingView: React.FC = () => {
@@ -35,6 +37,8 @@ export const BillingView: React.FC = () => {
     sendReceiptSms
   } = useSalon();
 
+  const { role } = useAuth();
+  const isOwner = role === 'owner';
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | InvoiceStatus>('all');
   const [selectedQuickSettleId, setSelectedQuickSettleId] = useState<string | null>(null);
@@ -57,14 +61,17 @@ export const BillingView: React.FC = () => {
     });
   }, [invoices, statusFilter, searchTerm]);
 
-  // Aggregate KPI Stats
+  // Aggregate KPI Stats (RLS already limits staff to their own invoices from today)
   const billingStats = useMemo(() => {
-    const paidInvoices = invoices.filter(i => i.status === 'paid');
-    const totalCollected = paidInvoices.reduce((acc, curr) => acc + curr.totalAmount, 0);
-    const totalTips = paidInvoices.reduce((acc, curr) => acc + curr.tipAmount, 0);
+    const today = todayStr();
+    const paidToday = invoices.filter(i => i.status === 'paid' && i.date === today);
+    const totalCollected = paidToday.reduce((acc, curr) => acc + curr.totalAmount, 0);
+    const totalTips = paidToday.reduce((acc, curr) => acc + curr.tipAmount, 0);
+    const totalSubtotal = paidToday.reduce((acc, curr) => acc + curr.subtotal, 0);
     const pendingInvoices = invoices.filter(i => i.status === 'pending');
     const totalPending = pendingInvoices.reduce((acc, curr) => acc + curr.totalAmount, 0);
-    const avgTicket = paidInvoices.length > 0 ? (totalCollected / paidInvoices.length).toFixed(2) : '0.00';
+    const avgTicket = paidToday.length > 0 ? (totalCollected / paidToday.length).toFixed(2) : '0.00';
+    const gratuityRate = totalSubtotal > 0 ? (totalTips / totalSubtotal) * 100 : null;
 
     return {
       totalCollected,
@@ -72,7 +79,8 @@ export const BillingView: React.FC = () => {
       pendingCount: pendingInvoices.length,
       totalPending,
       avgTicket,
-      paidCount: paidInvoices.length
+      gratuityRate,
+      paidCount: paidToday.length
     };
   }, [invoices]);
 
@@ -100,7 +108,9 @@ export const BillingView: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Settled tickets, barber chair commissions, gratuities, retail item add-ons, and instant SMS receipts.
+            {isOwner
+              ? 'Settled tickets, barber chair commissions, gratuities, retail item add-ons, and instant WhatsApp receipts.'
+              : 'Your own invoices from today, with WhatsApp receipts.'}
           </p>
         </div>
 
@@ -154,7 +164,11 @@ export const BillingView: React.FC = () => {
               ${billingStats.totalTips.toFixed(2)}
             </div>
             <div className="flex items-center gap-1 text-xs text-slate-500 mt-1 font-mono">
-              <span>Avg ~21.4% gratuity rate</span>
+              <span>
+                {billingStats.gratuityRate !== null
+                  ? `${billingStats.gratuityRate.toFixed(1)}% gratuity rate today`
+                  : 'No settled tickets today'}
+              </span>
             </div>
           </div>
         </div>
@@ -383,7 +397,7 @@ export const BillingView: React.FC = () => {
                         <button
                           onClick={() => sendReceiptSms(inv.id)}
                           className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-blue-600 transition-colors"
-                          title="Resend Digital SMS Receipt"
+                          title="Resend WhatsApp Receipt"
                         >
                           <Send className="w-3.5 h-3.5" />
                         </button>
