@@ -66,6 +66,67 @@ const AUTH_ERRORS: Record<Exclude<MemberCheck, 'ok'>, { status: number; error: s
   unreachable: { status: 502, error: 'Could not verify your account with the database.' }
 };
 
+const DAILY_LIMIT = Math.max(1, Number(process.env.ASSISTANT_DAILY_LIMIT) || 50);
+
+const supabaseConfig = () => ({
+  url: process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '',
+  key: process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || ''
+});
+
+// The token was already validated against the database; read its subject (auth.uid()).
+function userIdFromToken(token: string): string | null {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return null;
+    const json = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return typeof json?.sub === 'string' && json.sub ? json.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+// true = limit reached, false = under the limit, null = check could not run.
+async function isOverDailyLimit(token: string, userId: string): Promise<boolean | null> {
+  const { url, key } = supabaseConfig();
+  if (!url || !key) return null;
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  try {
+    const r = await fetch(
+      `${url}/rest/v1/usage_logs?select=id&kind=eq.assistant&user_id=eq.${encodeURIComponent(userId)}&created_at=gte.${encodeURIComponent(since)}&limit=${DAILY_LIMIT}`,
+      { headers: { apikey: key, Authorization: `Bearer ${token}` } }
+    );
+    if (!r.ok) {
+      console.warn('Assistant usage check failed with status', r.status);
+      return null;
+    }
+    const rows = await r.json();
+    return Array.isArray(rows) && rows.length >= DAILY_LIMIT;
+  } catch (err: any) {
+    console.warn('Assistant usage check error:', err?.message || err);
+    return null;
+  }
+}
+
+async function recordUsage(token: string, userId: string): Promise<void> {
+  const { url, key } = supabaseConfig();
+  if (!url || !key) return;
+  try {
+    const r = await fetch(`${url}/rest/v1/usage_logs`, {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal'
+      },
+      body: JSON.stringify({ user_id: userId, kind: 'assistant' })
+    });
+    if (!r.ok) console.warn('Assistant usage log failed with status', r.status);
+  } catch (err: any) {
+    console.warn('Assistant usage log error:', err?.message || err);
+  }
+}
+
 const reply = (res: any, content: string, modelUsed: string) =>
   res.status(200).json({ content, modelUsed });
 
@@ -135,6 +196,17 @@ export default async function handler(req: any, res: any) {
   if (check !== 'ok') {
     const failure = AUTH_ERRORS[check];
     return res.status(failure.status).json({ error: failure.error });
+  }
+
+  const userId = userIdFromToken(token);
+  if (!userId) {
+    return res.status(401).json({ error: 'Your sign-in token has no user id. Sign out and sign in again.' });
+  }
+
+  if ((await isOverDailyLimit(token, userId)) === true) {
+    return res.status(429).json({
+      error: `You have reached the daily limit of ${DAILY_LIMIT} assistant questions. Please try again tomorrow.`
+    });
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -211,7 +283,10 @@ export default async function handler(req: any, res: any) {
   for (let i = 0; i < order.length; i++) {
     const current = order[i];
     const result = await callGemini(current, apiKey, systemText, contents, i === 0 ? primaryMs : Math.round(primaryMs * 0.8));
-    if (result.ok) return reply(res, result.text, current);
+    if (result.ok) {
+      await recordUsage(token, userId);
+      return reply(res, result.text, current);
+    }
 
     console.error('Gemini failed:', current, result.kind, result.status ?? '', result.detail ?? '');
     tried.push(current);
